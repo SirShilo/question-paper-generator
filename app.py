@@ -1,5 +1,5 @@
 import streamlit as st
-import urllib.request, urllib.parse, textwrap, re
+import urllib.request, urllib.parse, textwrap, re, time
 
 st.set_page_config(page_title="Question Paper Generator", layout="wide")
 st.title("📝 Question Paper Generator")
@@ -59,27 +59,38 @@ def make_pdf(text):
     return pdf
 
 def ask(prompt):
-    url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt)
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=90) as r:
-        return r.read().decode("utf-8", errors="ignore")
+    prompt = prompt[:2800]
+    url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt, safe="")
+    last = None
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return r.read().decode("utf-8", errors="ignore")
+        except Exception as e:
+            last = e; time.sleep(3)
+    raise last
 
 if st.button("Generate Question Paper", type="primary"):
     try:
         with st.spinner("Step 1 of 2: Writing paper..."):
-            paper = ask(f"""South African CAPS teacher. Write ONLY a Grade {grade} {subject} test, Term {term}, topic {topic}, total {total} marks. No memo, no answers.
-Plain text only, no **, no #. Difficulty must be proper Grade {grade} CAPS level, not lower grades.
-Multiple choice, matching, true/false = 1 mark each. Short = 2-3 marks. Longer = 4-5 marks. Marks add up to exactly {total}.
-Sections A Multiple Choice, B Matching and True/False, C Short Questions, D Application.
-Start: {school.upper()} / {subject} GRADE {grade} / Term {term} Topic: {topic} Total: {total} marks / Name: __________ Class: ______ Date: __________""")
-        with st.spinner("Step 2 of 2: Writing memorandum..."):
-            memo = ask(f"""Write ONLY the full memorandum with correct answers and mark allocation for every question in this Grade {grade} {subject} paper. Plain text, no **, no #. Check calculations carefully.\n\n{paper[:6000]}""")
+            paper = ask(f"CAPS teacher. Write ONLY Grade {grade} {subject} test Term {term} topic {topic} total {total} marks. No memo. Plain text no stars. Proper Grade {grade} difficulty. MCQ matching true/false 1 mark each, short 2-3, longer 4-5, total exactly {total}. Sections A MCQ B Matching/TrueFalse C Short D Application. Start: {school.upper()} {subject} GRADE {grade} Term {term} Topic {topic} Total {total} Name ____ Class ____ Date ____")
         st.session_state["paper"] = clean(paper)
-        st.session_state["memo"] = clean(memo)
+        st.session_state["memo"] = "Writing memo failed, tap Generate Memo Only below."
+        with st.spinner("Step 2 of 2: Writing memorandum..."):
+            memo = ask(f"Write ONLY memorandum answers with marks for this Grade {grade} {subject} {topic} paper. Plain text. Check calculations. Paper: {clean(paper)[:2200]}")
+            st.session_state["memo"] = clean(memo)
     except Exception as e:
-        st.error("It failed to connect. Tap Generate again."); st.write(e)
+        st.error("Connection failed. Tap Generate again.")
 
 if "paper" in st.session_state:
+    if st.button("Generate Memo Only"):
+        try:
+            with st.spinner("Writing memorandum..."):
+                memo = ask(f"Write ONLY memorandum answers with marks for this Grade {grade} {subject} {topic} paper. Plain text. Paper: {st.session_state['paper'][:2200]}")
+                st.session_state["memo"] = clean(memo)
+        except Exception:
+            st.error("Memo failed again, tap Generate Memo Only again.")
     st.subheader("Question Paper - you can edit it here")
     paper = st.text_area("Paper", st.session_state["paper"], height=600)
     c1, c2 = st.columns(2)
