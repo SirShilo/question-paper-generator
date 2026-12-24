@@ -5,6 +5,7 @@ st.set_page_config(page_title="Question Paper Generator", layout="wide")
 st.title("📝 Question Paper Generator")
 st.write("Grade 4 to 7 - Real question papers and memorandums")
 st.caption("Mathematics: Coming Soon")
+st.caption("Tap Start, then Generate A, B, C, D. Each section saves.")
 subjects = {
     4: ["English HL", "Afrikaans FAL", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
     5: ["English HL", "Afrikaans FAL", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
@@ -24,7 +25,7 @@ split = {20:(5,5,5,5),30:(8,7,8,7),40:(10,10,10,10),50:(10,10,15,15),60:(15,15,1
 
 def clean(t):
     t = t.replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
-    t = re.sub(r"^\s*[-.]{3,}\s*$", "", t, flags=re.M)
+    t = re.sub(r"Here are.*?:", "", t, flags=re.I)
     return re.sub(r"\n{3,}", "\n\n", t.replace("–", "-").replace("—", "-").replace("’", "'")).strip()
 
 def make_pdf(text):
@@ -49,19 +50,28 @@ def make_pdf(text):
     return pdf + f"trailer\n<< /Size {len(objs)+1} /Root {cat} 0 R >>\nstartxref\n{x}\n%%EOF".encode()
 
 def ask(prompt):
-    prompt = prompt[:2400]
-    for attempt in range(6):
+    for attempt in range(5):
         try:
-            url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt, safe="") + f"?model=openai-fast&seed={random.randint(1,999999)}"
+            url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt[:2400], safe="") + f"?model=openai-fast&seed={random.randint(1,999999)}"
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=90) as r:
+            with urllib.request.urlopen(req, timeout=70) as r:
                 txt = r.read().decode("utf-8", errors="ignore")
-                if len(txt.strip()) > 20: return txt
+                if len(txt.strip()) > 250: return txt
         except Exception:
-            time.sleep(8 + attempt * 5)
+            time.sleep(6 + attempt * 4)
     raise Exception("failed")
 
-sections = [("A","Multiple Choice, 1 mark each, options A-D"),("B","Matching and True/False, 1 mark each"),("C","Short Questions, 2-3 marks each"),("D","Application Questions, 4-5 marks each")]
+def section_prompt(letter, m, g, subj, top, trm):
+    base = f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Heading SECTION {letter} ({m} marks). "
+    if letter == "A":
+        return base + f"Write {m} multiple choice questions, 1 mark each. Each question full sentence, options A B C D on separate lines. Number 1 to {m}."
+    if letter == "B":
+        return base + f"Write {m} True or False statements, 1 mark each. IMPORTANT write the full statement, example: 1. A battery provides energy in a circuit. (True/False). Do NOT write only blanks. Number 1 to {m}."
+    if letter == "C":
+        n = max(2, m // 2)
+        return base + f"Write {n} short questions worth 2 marks each, total {m} marks. Write (2) at end of each question. Questions must need explanation, not one word. Number 1 to {n}."
+    n = max(2, m // 5) if m >= 10 else 2
+    return base + f"Write {n} application scenario questions. Each question describes a real life situation and asks learner to explain or solve. Marks per question must add to {m}, write marks like (5) at end. Number 1 to {n}."
 
 if st.button("Start New Paper", type="primary"):
     st.session_state["next"] = 0
@@ -70,23 +80,23 @@ if st.button("Start New Paper", type="primary"):
     st.session_state["settings"] = (grade, subject, topic, total, term)
 
 if "next" in st.session_state and st.session_state["next"] < 4:
-    letter = sections[st.session_state["next"]][0]
+    letter = "ABCD"[st.session_state["next"]]
     if st.button(f"Generate Section {letter}"):
         g, subj, top, tot, trm = st.session_state["settings"]
-        desc = sections[st.session_state["next"]][1]
         m = split[tot][st.session_state["next"]]
         try:
             with st.spinner(f"Writing Section {letter}... do not tap again"):
-                sec = ask(f"CAPS. Write ONLY Section {letter}: {desc}. Grade {g} {subj} Term {trm} topic {top}. Section total exactly {m} marks. Number from 1. Plain text no answers. Heading SECTION {letter} ({m} marks)")
-            time.sleep(8)
+                sec = clean(ask(section_prompt(letter, m, g, subj, top, trm)))
+                if sec.count("____") > 5 and letter == "B": raise Exception("bad")
+            time.sleep(6)
             with st.spinner(f"Writing Memo Section {letter}..."):
-                memo = ask(f"MEMORANDUM ONLY Section {letter}. Answers only, do not repeat questions. Example 1. B (1). Plain text. Questions: {clean(sec)[:1800]}")
-            st.session_state["paper_parts"].append(clean(sec))
-            st.session_state["memo_parts"].append(f"SECTION {letter} ({m} marks)\n" + clean(memo))
+                memo = clean(ask(f"MEMORANDUM Section {letter} only. Answers only with marks, example 1. True (1). Do not repeat questions. Plain text. Questions: {sec[:1700]}"))
+            st.session_state["paper_parts"].append(sec)
+            st.session_state["memo_parts"].append(f"SECTION {letter} ({m} marks)\n" + memo)
             st.session_state["next"] += 1
             st.rerun()
         except Exception:
-            st.error(f"Section {letter} failed. Wait 1 minute, tap again. Previous sections saved.")
+            st.error(f"Section {letter} failed or was poor quality. Wait 1 minute, tap again. Previous sections saved.")
 
 if "paper_parts" in st.session_state and len(st.session_state["paper_parts"]) > 1:
     st.subheader("Question Paper - you can edit it here")
