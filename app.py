@@ -1,10 +1,9 @@
 import streamlit as st
-import urllib.request, urllib.parse, textwrap, re, time
+import urllib.request, textwrap, re, time, json
 
 st.set_page_config(page_title="Question Paper Generator", layout="wide")
 st.title("📝 Question Paper Generator")
 st.write("Grade 4 to 7 - Real question papers and memorandums")
-
 subjects = {
     4: ["English HL", "Afrikaans FAL", "Mathematics", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
     5: ["English HL", "Afrikaans FAL", "Mathematics", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
@@ -13,84 +12,82 @@ subjects = {
 }
 col1, col2 = st.columns(2)
 with col1:
-    school = st.text_input("School name", "Primary School")
+    school = st.text_input("School name", "Mananga Primary School")
     grade = st.selectbox("Grade", [4, 5, 6, 7], index=2)
     subject = st.selectbox("Subject", subjects[grade], index=3)
 with col2:
     topic = st.text_input("Topic", "Electricity")
-    total = st.selectbox("Total marks", [20, 30, 40, 50, 60, 75, 100], index=3)
+    total = st.selectbox("Total marks", [20, 30, 40, 50, 60, 75, 100], index=2)
     term = st.selectbox("Term", [1, 2, 3, 4])
 
-def clean(text):
-    text = text.replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
-    text = re.sub(r"^\s*[-.]{3,}\s*$", "", text, flags=re.M)
-    text = text.replace("–", "-").replace("—", "-").replace("’", "'").replace("“", '"').replace("”", '"')
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
+split = {20:(5,5,5,5),30:(8,7,8,7),40:(10,10,10,10),50:(10,10,15,15),60:(15,15,15,15),75:(15,15,20,25),100:(20,20,30,30)}
+
+def clean(t):
+    t = t.replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
+    t = re.sub(r"^\s*[-.]{3,}\s*$", "", t, flags=re.M)
+    t = t.replace("–", "-").replace("—", "-").replace("’", "'")
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
 
 def make_pdf(text):
     lines = []
-    for part in clean(text).split("\n"):
-        lines.extend(textwrap.wrap(part, 95) or [""])
+    for p in clean(text).split("\n"): lines.extend(textwrap.wrap(p, 95) or [""])
     pages = [lines[i:i+45] for i in range(0, len(lines), 45)] or [[""]]
-    objects = []
-    def add(obj):
-        objects.append(obj.encode("latin-1", "replace")); return len(objects)
-    font_id = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    content_ids = []
+    objs = []
+    def add(o): objs.append(o.encode("latin-1", "replace")); return len(objs)
+    fid = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    cids = []
     for page in pages:
-        stream = "BT /F1 11 Tf 50 800 Td 14 TL\n"
+        s = "BT /F1 11 Tf 50 800 Td 14 TL\n"
         for line in page:
-            safe = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-            stream += f"({safe}) Tj T*\n"
-        stream += "ET"
-        content_ids.append(add(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream"))
-    placeholder = len(objects) + len(pages) + 1
-    page_ids = [add(f"<< /Type /Page /Parent {placeholder} 0 R /MediaBox [0 0 595 842] /Contents {cid} 0 R /Resources << /Font << /F1 {font_id} 0 R >> >> >>") for cid in content_ids]
-    kids = " ".join(f"{p} 0 R" for p in page_ids)
-    pages_id = add(f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>")
-    catalog_id = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
-    pdf = b"%PDF-1.4\n"; offsets = []
-    for i, obj in enumerate(objects, 1):
-        offsets.append(len(pdf)); pdf += f"{i} 0 obj\n".encode() + obj + b"\nendobj\n"
-    xref = len(pdf)
-    pdf += f"xref\n0 {len(objects)+1}\n0000000000 65535 f \n".encode()
-    for off in offsets: pdf += f"{off:010d} 00000 n \n".encode()
-    pdf += f"trailer\n<< /Size {len(objects)+1} /Root {catalog_id} 0 R >>\nstartxref\n{xref}\n%%EOF".encode()
-    return pdf
+            s += f"({line.replace(chr(92), chr(92)*2).replace('(', chr(92)+'(').replace(')', chr(92)+')')}) Tj T*\n"
+        s += "ET"; cids.append(add(f"<< /Length {len(s)} >>\nstream\n{s}\nendstream"))
+    ph = len(objs) + len(pages) + 1
+    pids = [add(f"<< /Type /Page /Parent {ph} 0 R /MediaBox [0 0 595 842] /Contents {c} 0 R /Resources << /Font << /F1 {fid} 0 R >> >> >>") for c in cids]
+    pages_id = add(f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in pids)}] /Count {len(pids)} >>")
+    cat = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
+    pdf = b"%PDF-1.4\n"; offs = []
+    for i, o in enumerate(objs, 1): offs.append(len(pdf)); pdf += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+    x = len(pdf); pdf += f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode()
+    for o in offs: pdf += f"{o:010d} 00000 n \n".encode()
+    return pdf + f"trailer\n<< /Size {len(objs)+1} /Root {cat} 0 R >>\nstartxref\n{x}\n%%EOF".encode()
 
 def ask(prompt):
-    prompt = prompt[:2800]
-    url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt, safe="")
-    last = None
     for attempt in range(3):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            data = json.dumps({"messages": [{"role": "user", "content": prompt}], "model": "openai"}).encode()
+            req = urllib.request.Request("https://text.pollinations.ai/", data=data, headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=90) as r:
                 return r.read().decode("utf-8", errors="ignore")
-        except Exception as e:
-            last = e; time.sleep(3)
-    raise last
+        except Exception:
+            time.sleep(3)
+    raise Exception("failed")
+
+sections = [
+    ("A", "Multiple Choice. 1 mark each, options A-D."),
+    ("B", "Matching column and True/False. 1 mark each."),
+    ("C", "Short Questions. 2-3 marks each."),
+    ("D", "Application / Longer Questions. 4-5 marks each."),
+]
 
 if st.button("Generate Question Paper", type="primary"):
     try:
-        with st.spinner("Step 1 of 2: Writing paper..."):
-            paper = ask(f"CAPS teacher. Write ONLY Grade {grade} {subject} test Term {term} topic {topic} total {total} marks. No memo. Plain text no stars. Proper Grade {grade} difficulty. MCQ matching true/false 1 mark each, short 2-3, longer 4-5, total exactly {total}. Sections A MCQ B Matching/TrueFalse C Short D Application. Start: {school.upper()} {subject} GRADE {grade} Term {term} Topic {topic} Total {total} Name ____ Class ____ Date ____")
-        st.session_state["paper"] = clean(paper)
-        st.session_state["memo"] = "Writing memo failed, tap Generate Memo Only below."
-        with st.spinner("Step 2 of 2: Writing memorandum..."):
-            memo = ask(f"Write ONLY memorandum answers with marks for this Grade {grade} {subject} {topic} paper. Plain text. Check calculations. Paper: {clean(paper)[:2200]}")
-            st.session_state["memo"] = clean(memo)
-    except Exception as e:
-        st.error("Connection failed. Tap Generate again.")
+        a, b, c, d = split[total]
+        marks = [a, b, c, d]
+        paper_parts = [f"{school.upper()}\n{subject} GRADE {grade}\nTerm {term}  Topic: {topic}  Total: {total} marks\nName: __________  Class: ______  Date: __________"]
+        memo_parts = [f"MEMORANDUM\n{subject} GRADE {grade}  Topic: {topic}  Total: {total} marks"]
+        for i, ((letter, desc), m) in enumerate(zip(sections, marks)):
+            with st.spinner(f"Writing Section {letter} ({m} marks)... {i+1} of 8"):
+                sec = ask(f"CAPS teacher. Write ONLY Section {letter}: {desc} Grade {grade} {subject} Term {term} topic {topic}. This section total exactly {m} marks. Number questions starting at 1. Plain text, no answers, proper Grade {grade} difficulty. Heading: SECTION {letter} ({m} marks)")
+            paper_parts.append(clean(sec))
+            with st.spinner(f"Writing Memo Section {letter}..."):
+                memo = ask(f"MEMORANDUM ONLY for Section {letter}. Answers only, do not repeat questions. Like 1. B (1). Check calculations. Plain text.\n\n{sec}")
+            memo_parts.append(f"SECTION {letter} ({m} marks)\n" + clean(memo))
+        st.session_state["paper"] = "\n\n".join(paper_parts)
+        st.session_state["memo"] = "\n\n".join(memo_parts)
+    except Exception:
+        st.error("Connection failed halfway. Tap Generate again.")
 
 if "paper" in st.session_state:
-    if st.button("Generate Memo Only"):
-        try:
-            with st.spinner("Writing memorandum..."):
-                memo = ask(f"Write ONLY memorandum answers with marks for this Grade {grade} {subject} {topic} paper. Plain text. Paper: {st.session_state['paper'][:2200]}")
-                st.session_state["memo"] = clean(memo)
-        except Exception:
-            st.error("Memo failed again, tap Generate Memo Only again.")
     st.subheader("Question Paper - you can edit it here")
     paper = st.text_area("Paper", st.session_state["paper"], height=600)
     c1, c2 = st.columns(2)
