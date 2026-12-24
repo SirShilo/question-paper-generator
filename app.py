@@ -1,5 +1,5 @@
 import streamlit as st
-import urllib.request, textwrap, re, time, json
+import urllib.request, urllib.parse, textwrap, re, time
 
 st.set_page_config(page_title="Question Paper Generator", layout="wide")
 st.title("📝 Question Paper Generator")
@@ -17,9 +17,11 @@ with col1:
     subject = st.selectbox("Subject", subjects[grade], index=3)
 with col2:
     topic = st.text_input("Topic", "Electricity")
-    total = st.selectbox("Total marks", [20, 30, 40, 50, 60, 75, 100], index=2)
+    totals = [20, 30, 40, 50] if subject == "Mathematics" else [20, 30, 40, 50, 60, 75, 100]
+    total = st.selectbox("Total marks", totals, index=2)
+    if subject == "Mathematics":
+        st.caption("Mathematics is limited to 50 marks for accuracy.")
     term = st.selectbox("Term", [1, 2, 3, 4])
-
 split = {20:(5,5,5,5),30:(8,7,8,7),40:(10,10,10,10),50:(10,10,15,15),60:(15,15,15,15),75:(15,15,20,25),100:(20,20,30,30)}
 
 def clean(t):
@@ -52,49 +54,46 @@ def make_pdf(text):
     return pdf + f"trailer\n<< /Size {len(objs)+1} /Root {cat} 0 R >>\nstartxref\n{x}\n%%EOF".encode()
 
 def ask(prompt):
-    for attempt in range(3):
+    prompt = prompt[:2400]
+    url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt, safe="")
+    for attempt in range(4):
         try:
-            data = json.dumps({"messages": [{"role": "user", "content": prompt}], "model": "openai"}).encode()
-            req = urllib.request.Request("https://text.pollinations.ai/", data=data, headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=90) as r:
-                return r.read().decode("utf-8", errors="ignore")
+                txt = r.read().decode("utf-8", errors="ignore")
+                if len(txt.strip()) > 20: return txt
         except Exception:
-            time.sleep(3)
+            time.sleep(4)
     raise Exception("failed")
 
-sections = [
-    ("A", "Multiple Choice. 1 mark each, options A-D."),
-    ("B", "Matching column and True/False. 1 mark each."),
-    ("C", "Short Questions. 2-3 marks each."),
-    ("D", "Application / Longer Questions. 4-5 marks each."),
-]
+sections = [("A","Multiple Choice, 1 mark each, options A-D"),("B","Matching and True/False, 1 mark each"),("C","Short Questions, 2-3 marks each"),("D","Application Questions, 4-5 marks each")]
 
 if st.button("Generate Question Paper", type="primary"):
-    try:
-        a, b, c, d = split[total]
-        marks = [a, b, c, d]
-        paper_parts = [f"{school.upper()}\n{subject} GRADE {grade}\nTerm {term}  Topic: {topic}  Total: {total} marks\nName: __________  Class: ______  Date: __________"]
-        memo_parts = [f"MEMORANDUM\n{subject} GRADE {grade}  Topic: {topic}  Total: {total} marks"]
-        for i, ((letter, desc), m) in enumerate(zip(sections, marks)):
-            with st.spinner(f"Writing Section {letter} ({m} marks)... {i+1} of 8"):
-                sec = ask(f"CAPS teacher. Write ONLY Section {letter}: {desc} Grade {grade} {subject} Term {term} topic {topic}. This section total exactly {m} marks. Number questions starting at 1. Plain text, no answers, proper Grade {grade} difficulty. Heading: SECTION {letter} ({m} marks)")
+    marks = list(split[total])
+    paper_parts=[f"{school.upper()}\n{subject} GRADE {grade}\nTerm {term} Topic: {topic} Total: {total} marks\nName: __________ Class: ______ Date: __________"]
+    memo_parts=[f"MEMORANDUM\n{subject} GRADE {grade} Topic: {topic} Total: {total} marks"]
+    for (letter,desc),m in zip(sections,marks):
+        try:
+            with st.spinner(f"Writing Section {letter} ({m} marks)..."):
+                sec = ask(f"CAPS. Write ONLY Section {letter}: {desc}. Grade {grade} {subject} Term {term} topic {topic}. Section total exactly {m} marks. Number from 1. Plain text no answers. Heading SECTION {letter} ({m} marks)")
             paper_parts.append(clean(sec))
             with st.spinner(f"Writing Memo Section {letter}..."):
-                memo = ask(f"MEMORANDUM ONLY for Section {letter}. Answers only, do not repeat questions. Like 1. B (1). Check calculations. Plain text.\n\n{sec}")
-            memo_parts.append(f"SECTION {letter} ({m} marks)\n" + clean(memo))
-        st.session_state["paper"] = "\n\n".join(paper_parts)
-        st.session_state["memo"] = "\n\n".join(memo_parts)
-    except Exception:
-        st.error("Connection failed halfway. Tap Generate again.")
+                memo = ask(f"MEMORANDUM ONLY Section {letter}. Answers only, do not repeat questions. Example 1. B (1). Check calculations. Plain text. Questions: {clean(sec)[:1800]}")
+            memo_parts.append(f"SECTION {letter} ({m} marks)\n"+clean(memo))
+            st.session_state["paper"]="\n\n".join(paper_parts)
+            st.session_state["memo"]="\n\n".join(memo_parts)
+        except Exception:
+            st.error(f"Section {letter} failed. Tap Generate again.")
+            break
 
 if "paper" in st.session_state:
     st.subheader("Question Paper - you can edit it here")
     paper = st.text_area("Paper", st.session_state["paper"], height=600)
-    c1, c2 = st.columns(2)
+    c1,c2 = st.columns(2)
     c1.download_button("Download Paper PDF", make_pdf(paper), "question_paper.pdf", "application/pdf")
     c2.download_button("Download Paper TXT", clean(paper), "question_paper.txt")
     st.subheader("Memorandum - you can edit it here")
     memo = st.text_area("Memo", st.session_state["memo"], height=400)
-    c3, c4 = st.columns(2)
+    c3,c4 = st.columns(2)
     c3.download_button("Download Memo PDF", make_pdf(memo), "memorandum.pdf", "application/pdf")
     c4.download_button("Download Memo TXT", clean(memo), "memorandum.txt")
