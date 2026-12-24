@@ -11,7 +11,6 @@ subjects = {
     6: ["English HL", "Afrikaans FAL", "Mathematics", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
     7: ["English HL", "Afrikaans FAL", "Mathematics", "Natural Sciences", "Social Sciences", "Life Orientation", "EMS", "Technology", "Creative Arts"],
 }
-
 col1, col2 = st.columns(2)
 with col1:
     school = st.text_input("School name", "Primary School")
@@ -23,8 +22,8 @@ with col2:
     term = st.selectbox("Term", [1, 2, 3, 4])
 
 def clean(text):
-    text = text.replace("**", "").replace("###", "").replace("##", "").replace("#", "")
-    text = re.sub(r"^\s*[-.*]{3,}\s*$", "", text, flags=re.M)
+    text = text.replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
+    text = re.sub(r"^\s*[-.]{3,}\s*$", "", text, flags=re.M)
     text = text.replace("–", "-").replace("—", "-").replace("’", "'").replace("“", '"').replace("”", '"')
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
@@ -45,8 +44,8 @@ def make_pdf(text):
             stream += f"({safe}) Tj T*\n"
         stream += "ET"
         content_ids.append(add(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream"))
-    pages_placeholder = len(objects) + len(pages) + 1
-    page_ids = [add(f"<< /Type /Page /Parent {pages_placeholder} 0 R /MediaBox [0 0 595 842] /Contents {cid} 0 R /Resources << /Font << /F1 {font_id} 0 R >> >> >>") for cid in content_ids]
+    placeholder = len(objects) + len(pages) + 1
+    page_ids = [add(f"<< /Type /Page /Parent {placeholder} 0 R /MediaBox [0 0 595 842] /Contents {cid} 0 R /Resources << /Font << /F1 {font_id} 0 R >> >> >>") for cid in content_ids]
     kids = " ".join(f"{p} 0 R" for p in page_ids)
     pages_id = add(f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>")
     catalog_id = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
@@ -59,30 +58,26 @@ def make_pdf(text):
     pdf += f"trailer\n<< /Size {len(objects)+1} /Root {catalog_id} 0 R >>\nstartxref\n{xref}\n%%EOF".encode()
     return pdf
 
-def generate():
-    prompt = f"""You are a South African CAPS teacher. Write a complete Grade {grade} {subject} test, Term {term}, topic: {topic}. Total: {total} marks.
-RULES: Plain text only. No **, no #, no ---. Multiple choice, matching and true/false are 1 mark each, never 3 marks. Short questions 2-3 marks. Longer questions 4-5 marks. All marks must add up to exactly {total}. Check your addition.
-Sections: A Multiple Choice, B Matching and True/False, C Short Questions, D Application Questions. Real questions, no placeholders, simple Grade {grade} language.
-Start exactly:
-{school.upper()}
-{subject} GRADE {grade}
-Term {term}  Topic: {topic}  Total: {total} marks
-Name: __________  Class: ______  Date: __________
-After the paper write exactly ===MEMO=== then full memorandum answers for every question, with mark allocation."""
+def ask(prompt):
     url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=90) as r:
         return r.read().decode("utf-8", errors="ignore")
 
 if st.button("Generate Question Paper", type="primary"):
-    with st.spinner("Writing your paper... wait 30-60 seconds"):
-        try:
-            text = generate()
-            paper, memo = text.split("===MEMO===", 1) if "===MEMO===" in text else (text, "Memo not separated. Generate again.")
-            st.session_state["paper"] = clean(paper)
-            st.session_state["memo"] = clean(memo)
-        except Exception as e:
-            st.error("It failed to connect. Tap Generate again."); st.write(e)
+    try:
+        with st.spinner("Step 1 of 2: Writing paper..."):
+            paper = ask(f"""South African CAPS teacher. Write ONLY a Grade {grade} {subject} test, Term {term}, topic {topic}, total {total} marks. No memo, no answers.
+Plain text only, no **, no #. Difficulty must be proper Grade {grade} CAPS level, not lower grades.
+Multiple choice, matching, true/false = 1 mark each. Short = 2-3 marks. Longer = 4-5 marks. Marks add up to exactly {total}.
+Sections A Multiple Choice, B Matching and True/False, C Short Questions, D Application.
+Start: {school.upper()} / {subject} GRADE {grade} / Term {term} Topic: {topic} Total: {total} marks / Name: __________ Class: ______ Date: __________""")
+        with st.spinner("Step 2 of 2: Writing memorandum..."):
+            memo = ask(f"""Write ONLY the full memorandum with correct answers and mark allocation for every question in this Grade {grade} {subject} paper. Plain text, no **, no #. Check calculations carefully.\n\n{paper[:6000]}""")
+        st.session_state["paper"] = clean(paper)
+        st.session_state["memo"] = clean(memo)
+    except Exception as e:
+        st.error("It failed to connect. Tap Generate again."); st.write(e)
 
 if "paper" in st.session_state:
     st.subheader("Question Paper - you can edit it here")
