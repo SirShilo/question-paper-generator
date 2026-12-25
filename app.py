@@ -114,7 +114,7 @@ if "next" in st.session_state and st.session_state["next"] < 4:
             st.session_state["next"] += 1
             st.rerun()
         except Exception:
-            st.error(f"Section {letter} failed or was poor quality. Wait 1 minute, tap again. Previous sections saved.")
+            st.error(f"Section {letter} failed or was poor quality. Wait 1 minute, tap again. Previous sections saved.Error:{last}")
 
 if "paper_parts" in st.session_state and len(st.session_state["paper_parts"]) > 1:
     st.subheader("Question Paper - you can edit it here")
