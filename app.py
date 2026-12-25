@@ -63,7 +63,7 @@ def ask(prompt):
 def ask(prompt):
     import json
     key = st.secrets["GEMINI_API_KEY"]
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
     data = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode()
     last = ""
     for attempt in range(3):
