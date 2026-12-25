@@ -60,7 +60,25 @@ def ask(prompt):
         except Exception:
             time.sleep(6 + attempt * 4)
     raise Exception("failed")
-
+def ask(prompt):
+    import json
+    key = st.secrets["GEMINI_API_KEY"]
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
+    data = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode()
+    last = ""
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", "x-goog-api-key": key})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                out = json.loads(r.read().decode())
+            txt = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
+            if len(txt.strip()) > 250:
+                return txt
+            last = "too short"
+        except Exception as e:
+            last = str(e)
+            time.sleep(4 + attempt * 4)
+    raise Exception(last)
 def section_prompt(letter, m, g, subj, top, trm):
     base = f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Heading SECTION {letter} ({m} marks). "
     if letter == "A":
