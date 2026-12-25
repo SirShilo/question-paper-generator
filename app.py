@@ -113,7 +113,7 @@ if "next" in st.session_state and st.session_state["next"] < 4:
             st.session_state["memo_parts"].append(f"SECTION {letter} ({m} marks)\n" + memo)
             st.session_state["next"] += 1
             st.rerun()
-        except Exception:
+        except Exception as e:
             st.error(f"Section {letter} failed or was poor quality. Wait 1 minute, tap again. Previous sections saved.Error:{e}")
 
 if "paper_parts" in st.session_state and len(st.session_state["paper_parts"]) > 1:
