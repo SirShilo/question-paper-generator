@@ -40,7 +40,7 @@ def make_pdf(text):
     font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     pids = []
     for pg in pages:
-        s = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(f"({l.replace(chr(92),'').replace('(','').replace(')','')}) Tj T*" for l in pg) + " ET"
+        s = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(f"({l.replace(chr(92), chr(92)+chr(92)).replace('(', chr(92)+'(').replace(')', chr(92)+')')}) Tj T*" for l in pg) + " ET"
         cid = add(f"<< /Length {len(s)} >>\nstream\n{s}\nendstream")
         pids.append(add(f"<< /Type /Page /Parent 0 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 {font} 0 R >> >> /Contents {cid} 0 R >>"))
     pages_id = add(f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in pids)}] /Count {len(pids)} >>")
@@ -110,9 +110,11 @@ if "next" in st.session_state and st.session_state["next"] < 4:
             with st.spinner(f"Writing Section {letter}... do not tap again"):
                 sec = clean(ask(section_prompt(letter, m, g, subj, top, trm), min_len=200))
                 if sec.count("____") > 5 and letter == "B": raise Exception("bad")
+                if not sec.upper().startswith(f"SECTION {letter}"):
+                    sec = f"SECTION {letter} ({m} marks)\n" + sec
             time.sleep(6)
             with st.spinner(f"Writing Memo Section {letter}..."):
-                memo = clean(ask(f"MEMORANDUM Section {letter} only. Answers only with marks, example 1. True (1). Do not repeat questions. Plain text. Questions: {sec[:1700]}", min_len=15))
+                memo = clean(ask(f"MEMORANDUM Section {letter} only. Give an answer for EVERY question below, do not stop early. Answers only with marks, example 1. True (1). Do not repeat questions. Plain text. Questions: {sec}", min_len=15))
             st.session_state["paper_parts"].append(sec)
             st.session_state["memo_parts"].append(f"SECTION {letter} ({m} marks)\n" + memo)
             st.session_state["next"] += 1
