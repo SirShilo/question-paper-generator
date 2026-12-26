@@ -1,5 +1,5 @@
 import streamlit as st
-import urllib.request, urllib.parse, textwrap, re, time, random
+import urllib.request, urllib.parse, textwrap, re, time, random, json
 
 st.set_page_config(page_title="Question Paper Generator", layout="wide")
 st.title("📝 Question Paper Generator")
@@ -30,18 +30,22 @@ def clean(t):
 
 def make_pdf(text):
     lines = []
-    for p in clean(text).split("\n"): lines.extend(textwrap.wrap(p, 95) or [""])
-    pages = [lines[i:i+45] for i in range(0, len(lines), 45)] or [[""]]
+    for p in text.split("\n"):
+        lines += textwrap.wrap(p, 92) or [""]
+    pages = [lines[i:i+48] for i in range(0, len(lines), 48)] or [[]]
     objs = []
-    def add(o): objs.append(o.encode("latin-1", "replace")); return len(objs)
-    fid = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"); cids = []
-    for page in pages:
-        s = "BT /F1 11 Tf 50 800 Td 14 TL\n"
-        for line in page: s += f"({line.replace(chr(92), chr(92)*2).replace('(', chr(92)+'(').replace(')', chr(92)+')')}) Tj T*\n"
-        s += "ET"; cids.append(add(f"<< /Length {len(s)} >>\nstream\n{s}\nendstream"))
-    ph = len(objs) + len(pages) + 1
-    pids = [add(f"<< /Type /Page /Parent {ph} 0 R /MediaBox [0 0 595 842] /Contents {c} 0 R /Resources << /Font << /F1 {fid} 0 R >> >> >>") for c in cids]
+    def add(o):
+        objs.append(o.encode() if isinstance(o, str) else o)
+        return len(objs)
+    font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    pids = []
+    for pg in pages:
+        s = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(f"({l.replace(chr(92),'').replace('(','').replace(')','')}) Tj T*" for l in pg) + " ET"
+        cid = add(f"<< /Length {len(s)} >>\nstream\n{s}\nendstream")
+        pids.append(add(f"<< /Type /Page /Parent 0 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 {font} 0 R >> >> /Contents {cid} 0 R >>"))
     pages_id = add(f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in pids)}] /Count {len(pids)} >>")
+    for p in pids:
+        objs[p-1] = objs[p-1].replace(b"/Parent 0 0 R", f"/Parent {pages_id} 0 R".encode())
     cat = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
     pdf = b"%PDF-1.4\n"; offs = []
     for i, o in enumerate(objs, 1): offs.append(len(pdf)); pdf += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
@@ -49,22 +53,10 @@ def make_pdf(text):
     for o in offs: pdf += f"{o:010d} 00000 n \n".encode()
     return pdf + f"trailer\n<< /Size {len(objs)+1} /Root {cat} 0 R >>\nstartxref\n{x}\n%%EOF".encode()
 
-def ask(prompt):
-    for attempt in range(5):
-        try:
-            url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt[:2400], safe="") + f"?model=openai-fast&seed={random.randint(1,999999)}"
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=70) as r:
-                txt = r.read().decode("utf-8", errors="ignore")
-                if len(txt.strip()) > 250: return txt
-        except Exception:
-            time.sleep(6 + attempt * 4)
-    raise Exception("failed")
-def ask(prompt):
-    import json
+def ask(prompt, min_len=200):
     key = st.secrets["GEMINI_API_KEY"]
     url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    data = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode()
+    data = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.7, "maxOutputTokens": 8192}}).encode()
     last = ""
     for attempt in range(3):
         try:
@@ -72,13 +64,25 @@ def ask(prompt):
             with urllib.request.urlopen(req, timeout=90) as r:
                 out = json.loads(r.read().decode())
             txt = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
-            if len(txt.strip()) > 250:
+            if len(txt.strip()) >= min_len:
                 return txt
-            last = "too short"
+            last = f"too short ({len(txt.strip())} chars): {txt.strip()[:120]}"
         except Exception as e:
             last = str(e)
             time.sleep(4 + attempt * 4)
+    for attempt in range(2):
+        try:
+            url2 = "https://text.pollinations.ai/" + urllib.parse.quote(prompt[:2400], safe="") + f"?model=openai-fast&seed={random.randint(1,999999)}"
+            req = urllib.request.Request(url2, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=70) as r:
+                txt = r.read().decode("utf-8", errors="ignore")
+                if len(txt.strip()) >= min_len: return txt
+                last = f"backup too short ({len(txt.strip())} chars)"
+        except Exception as e:
+            last = str(e)
+            time.sleep(6 + attempt * 4)
     raise Exception(last)
+
 def section_prompt(letter, m, g, subj, top, trm):
     base = f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Heading SECTION {letter} ({m} marks). "
     if letter == "A":
@@ -104,17 +108,17 @@ if "next" in st.session_state and st.session_state["next"] < 4:
         m = split[tot][st.session_state["next"]]
         try:
             with st.spinner(f"Writing Section {letter}... do not tap again"):
-                sec = clean(ask(section_prompt(letter, m, g, subj, top, trm)))
+                sec = clean(ask(section_prompt(letter, m, g, subj, top, trm), min_len=200))
                 if sec.count("____") > 5 and letter == "B": raise Exception("bad")
             time.sleep(6)
             with st.spinner(f"Writing Memo Section {letter}..."):
-                memo = clean(ask(f"MEMORANDUM Section {letter} only. Answers only with marks, example 1. True (1). Do not repeat questions. Plain text. Questions: {sec[:1700]}"))
+                memo = clean(ask(f"MEMORANDUM Section {letter} only. Answers only with marks, example 1. True (1). Do not repeat questions. Plain text. Questions: {sec[:1700]}", min_len=15))
             st.session_state["paper_parts"].append(sec)
             st.session_state["memo_parts"].append(f"SECTION {letter} ({m} marks)\n" + memo)
             st.session_state["next"] += 1
             st.rerun()
         except Exception as e:
-            st.error(f"Section {letter} failed or was poor quality. Wait 1 minute, tap again. Previous sections saved.Error:{e}")
+            st.error(f"Section {letter} failed or was poor quality. Wait 1 minute, tap again. Previous sections saved. Error: {e}")
 
 if "paper_parts" in st.session_state and len(st.session_state["paper_parts"]) > 1:
     st.subheader("Question Paper - you can edit it here")
