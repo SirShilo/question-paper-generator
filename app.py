@@ -26,6 +26,8 @@ split = {20:(5,5,5,5),30:(8,7,8,7),40:(10,10,10,10),50:(10,10,15,15),60:(15,15,1
 def clean(t):
     t = t.replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
     t = re.sub(r"Here are.*?:", "", t, flags=re.I)
+    for a, b in [("ê","e"),("ë","e"),("ï","i"),("ô","o"),("û","u"),("Ê","E"),("Ë","E"),("Ï","I")]:
+        t = t.replace(a, b)
     return re.sub(r"\n{3,}", "\n\n", t.replace("–", "-").replace("—", "-").replace("’", "'")).strip()
 
 def make_pdf(text):
@@ -84,15 +86,23 @@ def ask(prompt, min_len=200):
     raise Exception(last)
 
 def section_prompt(letter, m, g, subj, top, trm):
-    base = f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Heading SECTION {letter} ({m} marks). "
+    is_lang = "English" in subj or "Afrikaans" in subj
+    lang = "Write EVERYTHING in Afrikaans only. Use (Waar/Onwaar) not True/False. Afrikaans has no masculine or feminine nouns. " if "Afrikaans" in subj else ""
+    base = lang + f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Heading SECTION {letter} ({m} marks). "
+    base += "Never refer to a story, passage, author or character that is not written in this section. "
     if letter == "A":
         return base + f"Write {m} multiple choice questions, 1 mark each. Each question full sentence, options A B C D on separate lines. Number 1 to {m}."
     if letter == "B":
-        return base + f"Write {m} True or False statements, 1 mark each. IMPORTANT write the full statement, example: 1. A battery provides energy in a circuit. (True/False). Do NOT write only blanks. Number 1 to {m}."
+        tf = "(Waar/Onwaar)" if "Afrikaans" in subj else "(True/False)"
+        return base + f"Write {m} True or False statements, 1 mark each. IMPORTANT write the full statement, example: 1. A battery provides energy in a circuit. {tf}. Do NOT write only blanks. Number 1 to {m}."
     if letter == "C":
         n = max(2, m // 2)
+        if is_lang:
+            return base + f"First write a short PASSAGE of 6 to 8 sentences suitable for Grade {g} about {top}. Then write {n} comprehension and language questions based ONLY on that passage, worth 2 marks each, total {m} marks. Write (2) at end of each question. Number questions 1 to {n}."
         return base + f"Write {n} short questions worth 2 marks each, total {m} marks. Write (2) at end of each question. Questions must need explanation, not one word. Number 1 to {n}."
     n = max(2, m // 5) if m >= 10 else 2
+    if is_lang:
+        return base + f"Write {n} language or writing tasks, for example write sentences, correct errors, or write a short paragraph. Do not refer to any unseen story or text. Marks per task must add to {m}, write marks like (5) at end. Number 1 to {n}."
     return base + f"Write {n} application scenario questions. Each question describes a real life situation and asks learner to explain or solve. Marks per question must add to {m}, write marks like (5) at end. Number 1 to {n}."
 
 if st.button("Start New Paper", type="primary"):
@@ -114,7 +124,14 @@ if "next" in st.session_state and st.session_state["next"] < 4:
                     sec = f"SECTION {letter} ({m} marks)\n" + sec
             time.sleep(6)
             with st.spinner(f"Writing Memo Section {letter}..."):
-                memo = clean(ask(f"MEMORANDUM Section {letter} only. Give an answer for EVERY question below, do not stop early. Answers only with marks, example 1. True (1). Do not repeat questions. Plain text. Questions: {sec}", min_len=15))
+                lang = "Write answers in Afrikaans. Use Waar/Onwaar. " if "Afrikaans" in subj else ""
+                if letter in "CD":
+                    style = "Write the full expected answer in sentences for each question, with marks. NEVER answer True, False, Waar or Onwaar in this section. For writing tasks, give a sample answer and what marks are for. "
+                elif letter == "A":
+                    style = "Give correct letter and answer word, example 1. B - battery (1). "
+                else:
+                    style = "Give True or False with marks, example 1. True (1). "
+                memo = clean(ask(lang + style + f"MEMORANDUM Section {letter} only. Give an answer for EVERY question below, do not stop early. Do not repeat questions. Plain text. Questions: {sec}", min_len=15))
             st.session_state["paper_parts"].append(sec)
             st.session_state["memo_parts"].append(f"SECTION {letter} ({m} marks)\n" + memo)
             st.session_state["next"] += 1
@@ -123,13 +140,15 @@ if "next" in st.session_state and st.session_state["next"] < 4:
             st.error(f"Section {letter} failed or was poor quality. Wait 1 minute, tap again. Previous sections saved. Error: {e}")
 
 if "paper_parts" in st.session_state and len(st.session_state["paper_parts"]) > 1:
+    g, subj, top, tot, trm = st.session_state["settings"]
+    fname = f"{subj} Grade {g}"
     st.subheader("Question Paper - you can edit it here")
     paper = st.text_area("Paper", "\n\n".join(st.session_state["paper_parts"]), height=600)
     c1, c2 = st.columns(2)
-    c1.download_button("Download Paper PDF", make_pdf(paper), "question_paper.pdf", "application/pdf")
-    c2.download_button("Download Paper TXT", clean(paper), "question_paper.txt")
+    c1.download_button("Download Paper PDF", make_pdf(paper), f"{fname} Question Paper.pdf", "application/pdf")
+    c2.download_button("Download Paper TXT", clean(paper), f"{fname} Question Paper.txt")
     st.subheader("Memorandum - you can edit it here")
     memo = st.text_area("Memo", "\n\n".join(st.session_state["memo_parts"]), height=400)
     c3, c4 = st.columns(2)
-    c3.download_button("Download Memo PDF", make_pdf(memo), "memorandum.pdf", "application/pdf")
-    c4.download_button("Download Memo TXT", clean(memo), "memorandum.txt")
+    c3.download_button("Download Memo PDF", make_pdf(memo), f"{fname} Memorandum.pdf", "application/pdf")
+    c4.download_button("Download Memo TXT", clean(memo), f"{fname} Memorandum.txt")
