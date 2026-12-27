@@ -83,32 +83,22 @@ def make_pdf(text):
 
 def ask(prompt, min_len=200):
     key = st.secrets["GEMINI_API_KEY"]
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
     data = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.7, "maxOutputTokens": 8192}}).encode()
     last = ""
-    for attempt in range(3):
-        try:
-            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", "x-goog-api-key": key})
-            with urllib.request.urlopen(req, timeout=90) as r:
-                out = json.loads(r.read().decode())
-            txt = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
-            if len(txt.strip()) >= min_len:
-                return txt
-            last = f"too short ({len(txt.strip())} chars): {txt.strip()[:120]}"
-        except Exception as e:
-            last = str(e)
-            time.sleep(4 + attempt * 4)
-    for attempt in range(2):
-        try:
-            url2 = "https://text.pollinations.ai/" + urllib.parse.quote(prompt[:2400], safe="") + f"?model=openai-fast&seed={random.randint(1,999999)}"
-            req = urllib.request.Request(url2, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=70) as r:
-                txt = r.read().decode("utf-8", errors="ignore")
-                if len(txt.strip()) >= min_len: return txt
-                last = f"backup too short ({len(txt.strip())} chars)"
-        except Exception as e:
-            last = str(e)
-            time.sleep(6 + attempt * 4)
+    for model in ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", "x-goog-api-key": key})
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    out = json.loads(r.read().decode())
+                txt = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
+                if len(txt.strip()) >= min_len:
+                    return txt
+                last = f"{model} too short ({len(txt.strip())} chars)"
+            except Exception as e:
+                last = f"{model}: {e}"
+                time.sleep(5)
     raise Exception(last)
 
 def maths_prompt(letter, m, g, top, trm):
