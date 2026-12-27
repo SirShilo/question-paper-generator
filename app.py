@@ -83,9 +83,9 @@ def make_pdf(text):
 
 def ask(prompt, min_len=200):
     key = st.secrets["GEMINI_API_KEY"]
-    data = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.7, "maxOutputTokens": 8192}}).encode()
-    last = ""
-    for model in ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"]:
+    data = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": 8192}}).encode()
+    errors = []
+    for model in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash"]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         for attempt in range(2):
             try:
@@ -95,11 +95,15 @@ def ask(prompt, min_len=200):
                 txt = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
                 if len(txt.strip()) >= min_len:
                     return txt
-                last = f"{model} too short ({len(txt.strip())} chars)"
-            except Exception as e:
-                last = f"{model}: {e}"
+                errors.append(f"{model} too short ({len(txt.strip())} chars)")
+            except urllib.error.HTTPError as e:
+                errors.append(f"{model} {e.code}: {e.read().decode()[:200]}")
                 time.sleep(5)
-    raise Exception(last)
+            except Exception as e:
+                errors.append(f"{model}: {e}")
+                time.sleep(5)
+    raise Exception(" | ".join(errors))
+
 
 def maths_prompt(letter, m, g, top, trm):
     base = (f"CAPS Grade {g} Mathematics Term {trm} topic {top}. Plain text only. No answers. "
