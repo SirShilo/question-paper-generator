@@ -26,9 +26,17 @@ split = {20:(5,5,5,5),30:(8,7,8,7),40:(10,10,10,10),50:(10,10,15,15),60:(15,15,1
 def clean(t):
     t = t.replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
     t = re.sub(r"Here are.*?:", "", t, flags=re.I)
-    for a, b in [("ê","e"),("ë","e"),("ï","i"),("ô","o"),("û","u"),("Ê","E"),("Ë","E"),("Ï","I")]:
-        t = t.replace(a, b)
     return re.sub(r"\n{3,}", "\n\n", t.replace("–", "-").replace("—", "-").replace("’", "'")).strip()
+
+def clean_memo(t):
+    lines = []
+    for line in clean(t).split("\n"):
+        s = line.strip()
+        if re.match(r"(MEMORANDUM|SECTION [A-D]\b|AFDELING [A-D]\b)", s, re.I):
+            continue
+        line = re.sub(r"^(\d+\.\s*)(Waar|Onwaar|True|False)\.\s*", r"\1", line)
+        lines.append(line)
+    return "\n".join(lines).strip()
 
 def make_pdf(text):
     lines = []
@@ -37,13 +45,18 @@ def make_pdf(text):
     pages = [lines[i:i+48] for i in range(0, len(lines), 48)] or [[]]
     objs = []
     def add(o):
-        objs.append(o.encode() if isinstance(o, str) else o)
+        objs.append(o.encode("cp1252", "replace") if isinstance(o, str) else o)
         return len(objs)
-    font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
     pids = []
     for pg in pages:
-        s = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(f"({l.replace(chr(92), chr(92)+chr(92)).replace('(', chr(92)+'(').replace(')', chr(92)+')')}) Tj T*" for l in pg) + " ET"
-        cid = add(f"<< /Length {len(s)} >>\nstream\n{s}\nendstream")
+        parts = []
+        for l in pg:
+            e = l.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            parts.append(f"({e}) Tj T*")
+        s = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(parts) + " ET"
+        sb = s.encode("cp1252", "replace")
+        cid = add(b"<< /Length " + str(len(sb)).encode() + b" >>\nstream\n" + sb + b"\nendstream")
         pids.append(add(f"<< /Type /Page /Parent 0 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 {font} 0 R >> >> /Contents {cid} 0 R >>"))
     pages_id = add(f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in pids)}] /Count {len(pids)} >>")
     for p in pids:
@@ -87,18 +100,20 @@ def ask(prompt, min_len=200):
 
 def section_prompt(letter, m, g, subj, top, trm):
     is_lang = "English" in subj or "Afrikaans" in subj
-    lang = "Write EVERYTHING in Afrikaans only. Use (Waar/Onwaar) not True/False. Afrikaans has no masculine or feminine nouns. " if "Afrikaans" in subj else ""
-    base = lang + f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Heading SECTION {letter} ({m} marks). "
-    base += "Never refer to a story, passage, author or character that is not written in this section. "
+    afr = "Afrikaans" in subj
+    head = f"AFDELING {letter} ({m} punte)" if afr else f"SECTION {letter} ({m} marks)"
+    lang = "Write EVERYTHING in Afrikaans only, with correct spelling including ë and ê. Use (Waar/Onwaar) not True/False. Afrikaans has no masculine or feminine nouns. " if afr else ""
+    base = lang + f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Heading {head}. "
+    base += "Never refer to a story, passage, author or character that is not written in this section. Never say underlined, bold or circled word, write the word in inverted commas instead. If you ask for a number of items, give exactly that many items in the list, and the count must match the marks. "
     if letter == "A":
         return base + f"Write {m} multiple choice questions, 1 mark each. Each question full sentence, options A B C D on separate lines. Number 1 to {m}."
     if letter == "B":
-        tf = "(Waar/Onwaar)" if "Afrikaans" in subj else "(True/False)"
+        tf = "(Waar/Onwaar)" if afr else "(True/False)"
         return base + f"Write {m} True or False statements, 1 mark each. IMPORTANT write the full statement, example: 1. A battery provides energy in a circuit. {tf}. Do NOT write only blanks. Number 1 to {m}."
     if letter == "C":
         n = max(2, m // 2)
         if is_lang:
-            return base + f"First write a short PASSAGE of 6 to 8 sentences suitable for Grade {g} about {top}. Then write {n} comprehension and language questions based ONLY on that passage, worth 2 marks each, total {m} marks. Write (2) at end of each question. Number questions 1 to {n}."
+            return base + f"First write a short passage of 6 to 8 sentences suitable for Grade {g} about {top}, headed LEESSTUK if Afrikaans or PASSAGE if English. Then write {n} comprehension and language questions worth 2 marks each, total {m} marks. Every question must be answerable from the passage, check the passage really contains what you ask for. Write (2) at end of each question. Number questions 1 to {n}."
         return base + f"Write {n} short questions worth 2 marks each, total {m} marks. Write (2) at end of each question. Questions must need explanation, not one word. Number 1 to {n}."
     n = max(2, m // 5) if m >= 10 else 2
     if is_lang:
@@ -116,24 +131,26 @@ if "next" in st.session_state and st.session_state["next"] < 4:
     if st.button(f"Generate Section {letter}"):
         g, subj, top, tot, trm = st.session_state["settings"]
         m = split[tot][st.session_state["next"]]
+        afr = "Afrikaans" in subj
+        head = f"AFDELING {letter} ({m} punte)" if afr else f"SECTION {letter} ({m} marks)"
         try:
             with st.spinner(f"Writing Section {letter}... do not tap again"):
                 sec = clean(ask(section_prompt(letter, m, g, subj, top, trm), min_len=200))
                 if sec.count("____") > 5 and letter == "B": raise Exception("bad")
-                if not sec.upper().startswith(f"SECTION {letter}"):
-                    sec = f"SECTION {letter} ({m} marks)\n" + sec
+                if not sec.upper().startswith((f"SECTION {letter}", f"AFDELING {letter}")):
+                    sec = head + "\n" + sec
             time.sleep(6)
             with st.spinner(f"Writing Memo Section {letter}..."):
-                lang = "Write answers in Afrikaans. Use Waar/Onwaar. " if "Afrikaans" in subj else ""
+                lang = "Write answers in Afrikaans with correct ë spelling. Use Waar/Onwaar only in Section B. " if afr else ""
                 if letter in "CD":
-                    style = "Write the full expected answer in sentences for each question, with marks. NEVER answer True, False, Waar or Onwaar in this section. For writing tasks, give a sample answer and what marks are for. "
+                    style = "Write the full expected answer in sentences for each question, with marks. NEVER start an answer with True, False, Waar or Onwaar in this section. For writing tasks, give a sample answer and what marks are for. "
                 elif letter == "A":
-                    style = "Give correct letter and answer word, example 1. B - battery (1). "
+                    style = "Give correct letter and the FULL option text, not one word, example 1. B - Washing your hands with soap before eating (1). Every answer must end with (1). "
                 else:
-                    style = "Give True or False with marks, example 1. True (1). "
-                memo = clean(ask(lang + style + f"MEMORANDUM Section {letter} only. Give an answer for EVERY question below, do not stop early. Do not repeat questions. Plain text. Questions: {sec}", min_len=15))
+                    style = "Give True or False with marks, example 1. True (1). Every answer must end with (1). "
+                memo = clean_memo(ask(lang + style + "Do NOT write any heading. Do NOT repeat the questions. Give an answer for EVERY question below, do not stop early. Plain text. Questions: " + sec, min_len=15))
             st.session_state["paper_parts"].append(sec)
-            st.session_state["memo_parts"].append(f"SECTION {letter} ({m} marks)\n" + memo)
+            st.session_state["memo_parts"].append(head + "\n" + memo)
             st.session_state["next"] += 1
             st.rerun()
         except Exception as e:
