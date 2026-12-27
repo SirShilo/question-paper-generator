@@ -4,13 +4,12 @@ import urllib.request, urllib.parse, textwrap, re, time, random, json
 st.set_page_config(page_title="Question Paper Generator", layout="wide")
 st.title("📝 Question Paper Generator")
 st.write("Grade 4 to 7 - Real question papers and memorandums")
-st.caption("Mathematics: Coming Soon")
 st.caption("Tap Start, then Generate A, B, C, D. Each section saves.")
 subjects = {
-    4: ["English HL", "Afrikaans FAL", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
-    5: ["English HL", "Afrikaans FAL", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
-    6: ["English HL", "Afrikaans FAL", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
-    7: ["English HL", "Afrikaans FAL", "Natural Sciences", "Social Sciences", "Life Orientation", "EMS", "Technology", "Creative Arts"],
+    4: ["English HL", "Afrikaans FAL", "Mathematics", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
+    5: ["English HL", "Afrikaans FAL", "Mathematics", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
+    6: ["English HL", "Afrikaans FAL", "Mathematics", "Natural Sciences and Technology", "Social Sciences", "Life Skills"],
+    7: ["English HL", "Afrikaans FAL", "Mathematics", "Natural Sciences", "Social Sciences", "Life Orientation", "EMS", "Technology", "Creative Arts"],
 }
 col1, col2 = st.columns(2)
 with col1:
@@ -18,7 +17,7 @@ with col1:
     grade = st.selectbox("Grade", [4, 5, 6, 7], index=2)
     subject = st.selectbox("Subject", subjects[grade], index=2)
 with col2:
-    topic = st.text_input("Topic", "Electricity")
+    topic = st.text_input("Topic", "Fractions")
     total = st.selectbox("Total marks", [20, 30, 40, 50, 60, 75, 100], index=2)
     term = st.selectbox("Term", [1, 2, 3, 4])
 split = {20:(5,5,5,5),30:(8,7,8,7),40:(10,10,10,10),50:(10,10,15,15),60:(15,15,15,15),75:(15,15,20,25),100:(20,20,30,30)}
@@ -112,7 +111,25 @@ def ask(prompt, min_len=200):
             time.sleep(6 + attempt * 4)
     raise Exception(last)
 
+def maths_prompt(letter, m, g, top, trm):
+    base = (f"CAPS Grade {g} Mathematics Term {trm} topic {top}. Plain text only. No answers. "
+            f"Write heading SECTION {letter} ({m} marks) only once. "
+            "Use x for multiply, / for divide and fractions like 3/4, and R for Rand. "
+            "Never refer to a diagram, shape, number line or picture that is not drawn. "
+            "Every calculation must be correct, check each one. Numbers must suit the grade, not too big. ")
+    if letter == "A":
+        return base + f"Write {m} multiple choice calculation questions, 1 mark each. Each question is a calculation or number question, options A B C D on separate lines, only one correct, wrong options must be believable mistakes. Number 1 to {m}."
+    if letter == "B":
+        return base + f"Write {m} True or False statements with numbers, 1 mark each, example: 1. 3/4 is bigger than 1/2. (True/False). Mix true and false. Number 1 to {m}."
+    if letter == "C":
+        n = max(2, m // 2)
+        return base + f"Write {n} short calculations worth 2 marks each, total {m} marks. Write 'Show your working.' in the instruction line under the heading. Write (2) at end of each question. Number 1 to {n}."
+    n = max(2, m // 5) if m >= 10 else 2
+    return base + f"Write {n} word problems set in real life, for example money, sharing, measuring or school situations. Each needs more than one step. Marks per question must add to {m}, write marks like (5) at end. Number 1 to {n}."
+
 def section_prompt(letter, m, g, subj, top, trm):
+    if subj == "Mathematics":
+        return maths_prompt(letter, m, g, top, trm)
     is_lang = "English" in subj or "Afrikaans" in subj
     afr = "Afrikaans" in subj
     head = f"AFDELING {letter} ({m} punte)" if afr else f"SECTION {letter} ({m} marks)"
@@ -156,7 +173,13 @@ if "next" in st.session_state and st.session_state["next"] < 4:
             time.sleep(6)
             with st.spinner(f"Writing Memo Section {letter}..."):
                 lang = "Write answers in Afrikaans with correct ë spelling. Use Waar/Onwaar only in Section B. " if afr else ""
-                if letter in "CD":
+                if subj == "Mathematics" and letter in "CD":
+                    style = "Number EVERY answer 1. 2. 3. Show the working step by step, then the final answer with its unit, for example 1. 3/4 + 1/4 = 4/4 = 1 (2). Check every calculation twice. Marks at the end of each answer. "
+                elif subj == "Mathematics" and letter == "A":
+                    style = "Number EVERY answer. Give correct letter and the answer, example 1. B - 3/4 (1). Check every calculation. "
+                elif subj == "Mathematics":
+                    style = "Number EVERY answer, example 1. True (1) then 2. False (1). Check every calculation. "
+                elif letter in "CD":
                     style = "Number EVERY answer 1. 2. 3. and so on, one numbered answer per question. Write the full expected answer in sentences, with marks at the end. NEVER start an answer with True, False, Waar or Onwaar. For writing tasks, give a sample answer and what marks are for. "
                 elif letter == "A":
                     style = "Number EVERY answer. Give correct letter and the FULL option text, example 1. B - Washing your hands with soap (1). Every answer must end with (1). "
