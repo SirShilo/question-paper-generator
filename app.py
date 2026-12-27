@@ -140,7 +140,7 @@ def section_prompt(letter, m, g, subj, top, trm):
         n = max(2, m // 2)
         if is_lang:
             return base + f"First write a short passage of 6 to 8 sentences for Grade {g} about {top}, headed LEESSTUK if Afrikaans or PASSAGE if English. Then {n} comprehension and language questions worth 2 marks each, total {m}. Every question answerable from the passage. Write (2) at end. Number 1 to {n}."
-        return base + f"Write {n} short questions worth 2 marks each, total {m}. Write (2) at end.
+                return base + f"Write {n} short questions worth 2 marks each, total {m}. Write (2) at end. Questions must need explanation. Number 1 to {n}."
     n = max(2, m // 5) if m >= 10 else 2
     if is_lang:
         return base + f"Write {n} language or writing tasks, write sentences, correct errors, or short paragraph. NEVER True/False or multiple choice here. Marks must add to {m}, write marks like (5) at end. Number 1 to {n}."
