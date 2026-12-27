@@ -161,7 +161,9 @@ if "next" in st.session_state and st.session_state["next"] < 4:
         head = f"AFDELING {letter} ({m} punte)" if afr else f"SECTION {letter} ({m} marks)"
         try:
             with st.spinner(f"Writing Section {letter}... do not tap again"):
-                sec = clean_section(ask(section_prompt(letter, m, g, subj, top, trm), min_len=120), letter)
+                prev = "\n".join(st.session_state["paper_parts"][1:])
+                avoid = " IMPORTANT: These questions were already asked in earlier sections. Do NOT repeat the same fact, concept or answer in any form. Choose different subtopics. Already asked:\n" + prev[-2500:] if prev else ""
+                sec = clean_section(ask(section_prompt(letter, m, g, subj, top, trm) + avoid, min_len=120), letter)
                 if not sec.upper().startswith((f"SECTION {letter}", f"AFDELING {letter}")):
                     sec = head + "\n" + sec
             time.sleep(6)
