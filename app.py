@@ -145,7 +145,7 @@ def section_prompt(letter, m, g, subj, top, trm):
     n = max(2, m // 5) if m >= 10 else 2
     if is_lang:
         return base + f"Write {n} language or writing tasks, write sentences, correct errors, or short paragraph. NEVER True/False or multiple choice here. Marks must add to {m}, write marks like (5) at end. Number 1 to {n}."
-        return base + f"Write 2 scenario questions worth {m//2} marks each, total {m}. Split each question into sub-questions (a) and (b) whose marks add up to {m//2}, for example (a) worth 2 marks and (b) worth 3 marks. Every mark must be for one separate fact, reason or step, so a 3-mark sub-question must ask for three things. Never give 5 marks for two things. Scenarios must be new and safe for a child: a child must never touch damaged wires or plugs, the correct action is move away and tell an adult. Number 1 to 2."
+    return base + f"Write 2 scenario questions worth {m//2} marks each, total {m}. Split each question into sub-questions (a) and (b) whose marks add up to {m//2}, for example (a) worth 2 marks and (b) worth 3 marks. Every mark must be for one separate fact, reason or step, so a 3-mark sub-question must ask for three things. Never give 5 marks for two things. Scenarios must be new and safe for a child: a child must never touch damaged wires or plugs, the correct action is move away and tell an adult. Number 1 to 2."
 
 if st.button("Start New Paper", type="primary"):
     st.session_state["next"] = 0
