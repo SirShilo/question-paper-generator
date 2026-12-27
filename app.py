@@ -23,7 +23,7 @@ with col2:
 split = {20:(5,5,5,5),30:(8,7,8,7),40:(10,10,10,10),50:(10,10,15,15),60:(15,15,15,15),75:(15,15,20,25),100:(20,20,30,30)}
 
 def clean(t):
-    t = t.replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
+    t = t.replace("×", "x").replace("÷", "/").replace("−", "-").replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
     t = re.sub(r"Here are.*?:", "", t, flags=re.I)
     return re.sub(r"\n{3,}", "\n\n", t.replace("–", "-").replace("—", "-").replace("’", "'")).strip()
 
@@ -174,7 +174,7 @@ if "next" in st.session_state and st.session_state["next"] < 4:
                 elif subj == "Mathematics":
                     style = "Number EVERY answer, example 1. True (1) then 2. False (1). Check every calculation. "
                 elif letter in "CD":
-                    style = "Number EVERY answer 1. 2. 3. and so on, one numbered answer per question. Write the full expected answer in sentences, with marks at the end. NEVER start an answer with True, False, Waar or Onwaar. For writing tasks, give a sample answer and what marks are for. "
+                                        style = "Number EVERY answer 1. 2. 3. Show short working step by step, then final answer with unit, marks at end. Keep each answer under 4 lines. Do NOT write the words check, checking or correct. Use x for multiply. "
                 elif letter == "A":
                     style = "Number EVERY answer. Give correct letter and the FULL option text, example 1. B - Washing your hands with soap (1). Every answer must end with (1). "
                 else:
