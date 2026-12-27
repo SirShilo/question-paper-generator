@@ -28,13 +28,27 @@ def clean(t):
     t = re.sub(r"Here are.*?:", "", t, flags=re.I)
     return re.sub(r"\n{3,}", "\n\n", t.replace("–", "-").replace("—", "-").replace("’", "'")).strip()
 
-def clean_memo(t):
-    lines = []
+def clean_section(t, letter):
+    lines, seen_head = [], False
+    for line in clean(t).split("\n"):
+        if re.match(rf"(SECTION|AFDELING)\s+{letter}\b", line.strip(), re.I):
+            if seen_head:
+                continue
+            seen_head = True
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+def clean_memo(t, letter):
+    lines, count = [], 0
     for line in clean(t).split("\n"):
         s = line.strip()
         if re.match(r"(MEMORANDUM|SECTION [A-D]\b|AFDELING [A-D]\b)", s, re.I):
             continue
-        line = re.sub(r"^(\d+\.\s*)(Waar|Onwaar|True|False)\.\s*", r"\1", line)
+        if letter in "CD":
+            line = re.sub(r"^(\d+\.\s*)(Waar|Onwaar|True|False)\.\s*", r"\1", line)
+        if letter == "B" and re.match(r"(Waar|Onwaar|True|False)\b", s):
+            count += 1
+            line = f"{count}. {s}"
         lines.append(line)
     return "\n".join(lines).strip()
 
@@ -103,7 +117,7 @@ def section_prompt(letter, m, g, subj, top, trm):
     afr = "Afrikaans" in subj
     head = f"AFDELING {letter} ({m} punte)" if afr else f"SECTION {letter} ({m} marks)"
     lang = "Write EVERYTHING in Afrikaans only, with correct spelling including ë and ê. Use (Waar/Onwaar) not True/False. Afrikaans has no masculine or feminine nouns. " if afr else ""
-    base = lang + f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Heading {head}. "
+    base = lang + f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Write the heading {head} only once. "
     base += "Never refer to a story, passage, author or character that is not written in this section. Never say underlined, bold or circled word, write the word in inverted commas instead. If you ask for a number of items, give exactly that many items in the list, and the count must match the marks. "
     if letter == "A":
         return base + f"Write {m} multiple choice questions, 1 mark each. Each question full sentence, options A B C D on separate lines. Number 1 to {m}."
@@ -117,7 +131,7 @@ def section_prompt(letter, m, g, subj, top, trm):
         return base + f"Write {n} short questions worth 2 marks each, total {m} marks. Write (2) at end of each question. Questions must need explanation, not one word. Number 1 to {n}."
     n = max(2, m // 5) if m >= 10 else 2
     if is_lang:
-        return base + f"Write {n} language or writing tasks, for example write sentences, correct errors, or write a short paragraph. Do not refer to any unseen story or text. Marks per task must add to {m}, write marks like (5) at end. Number 1 to {n}."
+        return base + f"Write {n} language or writing tasks, for example write sentences, correct errors, or write a short paragraph. NEVER use True/False, Waar/Onwaar or multiple choice in this section, that was Section A and B. Do not refer to any unseen story or text. Marks per task must add to {m}, write marks like (5) at end. Number 1 to {n}."
     return base + f"Write {n} application scenario questions. Each question describes a real life situation and asks learner to explain or solve. Marks per question must add to {m}, write marks like (5) at end. Number 1 to {n}."
 
 if st.button("Start New Paper", type="primary"):
@@ -135,7 +149,7 @@ if "next" in st.session_state and st.session_state["next"] < 4:
         head = f"AFDELING {letter} ({m} punte)" if afr else f"SECTION {letter} ({m} marks)"
         try:
             with st.spinner(f"Writing Section {letter}... do not tap again"):
-                sec = clean(ask(section_prompt(letter, m, g, subj, top, trm), min_len=200))
+                sec = clean_section(ask(section_prompt(letter, m, g, subj, top, trm), min_len=200), letter)
                 if sec.count("____") > 5 and letter == "B": raise Exception("bad")
                 if not sec.upper().startswith((f"SECTION {letter}", f"AFDELING {letter}")):
                     sec = head + "\n" + sec
@@ -143,12 +157,12 @@ if "next" in st.session_state and st.session_state["next"] < 4:
             with st.spinner(f"Writing Memo Section {letter}..."):
                 lang = "Write answers in Afrikaans with correct ë spelling. Use Waar/Onwaar only in Section B. " if afr else ""
                 if letter in "CD":
-                    style = "Write the full expected answer in sentences for each question, with marks. NEVER start an answer with True, False, Waar or Onwaar in this section. For writing tasks, give a sample answer and what marks are for. "
+                    style = "Number EVERY answer 1. 2. 3. and so on, one numbered answer per question. Write the full expected answer in sentences, with marks at the end. NEVER start an answer with True, False, Waar or Onwaar. For writing tasks, give a sample answer and what marks are for. "
                 elif letter == "A":
-                    style = "Give correct letter and the FULL option text, not one word, example 1. B - Washing your hands with soap before eating (1). Every answer must end with (1). "
+                    style = "Number EVERY answer. Give correct letter and the FULL option text, example 1. B - Washing your hands with soap (1). Every answer must end with (1). "
                 else:
-                    style = "Give True or False with marks, example 1. True (1). Every answer must end with (1). "
-                memo = clean_memo(ask(lang + style + "Do NOT write any heading. Do NOT repeat the questions. Give an answer for EVERY question below, do not stop early. Plain text. Questions: " + sec, min_len=15))
+                    style = "Number EVERY answer, example 1. True (1) then 2. False (1). Never write an answer without its number. Every answer must end with (1). "
+                memo = clean_memo(ask(lang + style + "Do NOT write any heading. Do NOT repeat the questions. Give an answer for EVERY question below, do not stop early. Plain text. Questions: " + sec, min_len=15), letter)
             st.session_state["paper_parts"].append(sec)
             st.session_state["memo_parts"].append(head + "\n" + memo)
             st.session_state["next"] += 1
