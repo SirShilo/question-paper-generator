@@ -131,6 +131,7 @@ def section_prompt(letter, m, g, subj, top, trm):
     lang = "Write EVERYTHING in Afrikaans only, correct spelling. Use (Waar/Onwaar) not True/False. " if afr else ""
     base = lang + f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Write heading {head} only once. "
     base += "Never refer to a story, passage, author or character not written in this section. Never say underlined or bold word, write the word in inverted commas. If you ask for a number of items, give exactly that many. "
+    base += f"LEVEL: Only ask content a Grade {g} learner is actually taught in CAPS {subj}. Never use concepts, formulas or words from higher grades. Use simple words a Grade {g} learner understands. If you are unsure whether it is taught in Grade {g}, choose something simpler. For example, in Natural Sciences Grades 4 to 6 never ask about ampere, volt, ohm, resistance, or series and parallel calculations. "
     if letter == "A":
         return base + f"Write {m} multiple choice questions, 1 mark each. Full sentence, options A B C D on separate lines. Number 1 to {m}."
     if letter == "B":
