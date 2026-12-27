@@ -141,3 +141,62 @@ def section_prompt(letter, m, g, subj, top, trm):
         if is_lang:
             return base + f"First write a short passage of 6 to 8 sentences for Grade {g} about {top}, headed LEESSTUK if Afrikaans or PASSAGE if English. Then {n} comprehension and language questions worth 2 marks each, total {m}. Every question answerable from the passage. Write (2) at end. Number 1 to {n}."
         return base + f"Write {n} short questions worth 2 marks each, total {m}. Write (2) at end.
+    n = max(2, m // 5) if m >= 10 else 2
+    if is_lang:
+        return base + f"Write {n} language or writing tasks, write sentences, correct errors, or short paragraph. NEVER True/False or multiple choice here. Marks must add to {m}, write marks like (5) at end. Number 1 to {n}."
+    return base + f"Write {n} application scenario questions, real life situation, explain or solve. Marks must add to {m}, write marks like (5) at end. Number 1 to {n}."
+
+if st.button("Start New Paper", type="primary"):
+    st.session_state["next"] = 0
+    st.session_state["paper_parts"] = [f"{school.upper()}\n{subject} GRADE {grade}\nTerm {term} Topic: {topic} Total: {total} marks\nName: __________ Class: ______ Date: __________"]
+    st.session_state["memo_parts"] = [f"MEMORANDUM\n{subject} GRADE {grade} Topic: {topic} Total: {total} marks"]
+    st.session_state["settings"] = (grade, subject, topic, total, term)
+    
+if "next" in st.session_state and st.session_state["next"] < 4:
+    letter = "ABCD"[st.session_state["next"]]
+    if st.button(f"Generate Section {letter}"):
+        g, subj, top, tot, trm = st.session_state["settings"]
+        m = split[tot][st.session_state["next"]]
+        afr = "Afrikaans" in subj
+        head = f"AFDELING {letter} ({m} punte)" if afr else f"SECTION {letter} ({m} marks)"
+        try:
+            with st.spinner(f"Writing Section {letter}... do not tap again"):
+                sec = clean_section(ask(section_prompt(letter, m, g, subj, top, trm), min_len=120), letter)
+                if not sec.upper().startswith((f"SECTION {letter}", f"AFDELING {letter}")):
+                    sec = head + "\n" + sec
+            time.sleep(6)
+            with st.spinner(f"Writing Memo Section {letter}..."):
+                lang = "Write answers in Afrikaans, correct spelling. Waar/Onwaar only in Section B. " if afr else ""
+                if subj == "Mathematics" and letter in "CD":
+                    style = "Number EVERY answer. Short working step by step, final answer with unit, marks at end. Under 4 lines each. Do NOT write check, checking or correct. Use x for multiply. "
+                elif subj == "Mathematics" and letter == "A":
+                    style = "Number EVERY answer. Correct letter and answer, example 1. B - 3/4 (1). "
+                elif subj == "Mathematics":
+                    style = "Number EVERY answer, example 1. True (1) then 2. False (1). "
+                elif letter in "CD":
+                    style = "Number EVERY answer, full expected answer in sentences, marks at end. NEVER start with True, False, Waar or Onwaar. For writing tasks give sample answer and mark breakdown. "
+                elif letter == "A":
+                    style = "Number EVERY answer. Correct letter and FULL option text, example 1. B - Washing hands with soap (1). "
+                else:
+                    style = "Number EVERY answer, example 1. True (1) then 2. False (1). "
+                memo = clean_memo(ask(lang + style + "No heading. Do not repeat questions. Answer EVERY question, do not stop early. Plain text. Questions: " + sec, min_len=15), letter)
+            st.session_state["paper_parts"].append(sec)
+            st.session_state["memo_parts"].append(head + "\n" + memo)
+            st.session_state["next"] += 1
+            st.rerun()
+        except Exception as e:
+            st.error(f"Section {letter} failed. Wait 1 minute, tap again. Previous sections saved. Error: {e}")
+            
+if "paper_parts" in st.session_state and len(st.session_state["paper_parts"]) > 1:
+    g, subj, top, tot, trm = st.session_state["settings"]
+    fname = f"{subj} Grade {g}"
+    st.subheader("Question Paper - you can edit it here")
+    paper = st.text_area("Paper", "\n\n".join(st.session_state["paper_parts"]), height=600)
+    c1, c2 = st.columns(2)
+    c1.download_button("Download Paper PDF", make_pdf(paper), f"{fname} Question Paper.pdf", "application/pdf")
+    c2.download_button("Download Paper TXT", clean(paper), f"{fname} Question Paper.txt")
+    st.subheader("Memorandum - you can edit it here")
+    memo = st.text_area("Memo", "\n\n".join(st.session_state["memo_parts"]), height=400)
+    c3, c4 = st.columns(2)
+    c3.download_button("Download Memo PDF", make_pdf(memo), f"{fname} Memorandum.pdf", "application/pdf")
+    c4.download_button("Download Memo TXT", clean(memo), f"{fname} Memorandum.txt")
