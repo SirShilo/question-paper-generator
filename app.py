@@ -2,7 +2,7 @@ import streamlit as st
 import urllib.request, urllib.parse, textwrap, re, time, random, json
 
 st.set_page_config(page_title="Question Paper Generator", layout="wide")
-st.title("📝 Question Paper Generator")
+st.title("Question Paper Generator")
 st.write("Grade 4 to 7 - Real question papers and memorandums")
 st.caption("Tap Start, then Generate A, B, C, D. Each section saves.")
 subjects = {
@@ -23,4 +23,121 @@ with col2:
 split = {20:(5,5,5,5),30:(8,7,8,7),40:(10,10,10,10),50:(10,10,15,15),60:(15,15,15,15),75:(15,15,20,25),100:(20,20,30,30)}
 
 def clean(t):
-    t = t.replace("×", "x").replace("÷", "/").
+    t = t.replace(chr(215), "x").replace(chr(247), "/").replace(chr(8722), "-")
+    t = t.replace("**", "").replace("*", "").replace("###", "").replace("##", "").replace("#", "")
+    t = re.sub(r"Here are.*?:", "", t, flags=re.I)
+    t = t.replace(chr(8211), "-").replace(chr(8212), "-").replace(chr(8217), "'")
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+def clean_section(t, letter):
+    lines, seen_head = [], False
+    for line in clean(t).split("\n"):
+        if re.match(rf"(SECTION|AFDELING)\s+{letter}\b", line.strip(), re.I):
+            if seen_head:
+                continue
+            seen_head = True
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+def clean_memo(t, letter):
+    lines, count = [], 0
+    for line in clean(t).split("\n"):
+        s = line.strip()
+        if re.match(r"(MEMORANDUM|SECTION [A-D]\b|AFDELING [A-D]\b)", s, re.I):
+            continue
+        if letter in "CD":
+            line = re.sub(r"^(\d+\.\s*)(Waar|Onwaar|True|False)\.\s*", r"\1", line)
+        if letter == "B" and re.match(r"(Waar|Onwaar|True|False)\b", s):
+            count += 1
+            line = f"{count}. {s}"
+        lines.append(line)
+    return "\n".join(lines).strip()
+    
+def make_pdf(text):
+    lines = []
+    for p in text.split("\n"):
+        lines += textwrap.wrap(p, 92) or [""]
+    pages = [lines[i:i+48] for i in range(0, len(lines), 48)] or [[]]
+    objs = []
+    def add(o):
+        objs.append(o.encode("cp1252", "replace") if isinstance(o, str) else o)
+        return len(objs)
+    font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    pids = []
+    for pg in pages:
+        parts = []
+        for l in pg:
+            e = l.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            parts.append(f"({e}) Tj T*")
+        s = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(parts) + " ET"
+        sb = s.encode("cp1252", "replace")
+        cid = add(b"<< /Length " + str(len(sb)).encode() + b" >>\nstream\n" + sb + b"\nendstream")
+        pids.append(add(f"<< /Type /Page /Parent 0 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 {font} 0 R >> >> /Contents {cid} 0 R >>"))
+    pages_id = add(f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in pids)}] /Count {len(pids)} >>")
+    for p in pids:
+        objs[p-1] = objs[p-1].replace(b"/Parent 0 0 R", f"/Parent {pages_id} 0 R".encode())
+    cat = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
+    pdf = b"%PDF-1.4\n"; offs = []
+    for i, o in enumerate(objs, 1): offs.append(len(pdf)); pdf += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+    x = len(pdf); pdf += f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode()
+    for o in offs: pdf += f"{o:010d} 00000 n \n".encode()
+    return pdf + f"trailer\n<< /Size {len(objs)+1} /Root {cat} 0 R >>\nstartxref\n{x}\n%%EOF".encode()
+
+def ask(prompt, min_len=120):
+    key = st.secrets["GEMINI_API_KEY"]
+    data = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": 8192}}).encode()
+    errors = []
+    for model in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash"]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", "x-goog-api-key": key})
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    out = json.loads(r.read().decode())
+                txt = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
+                if len(txt.strip()) >= min_len:
+                    return txt
+                errors.append(f"{model} too short ({len(txt.strip())} chars)")
+            except urllib.error.HTTPError as e:
+                errors.append(f"{model} {e.code}: {e.read().decode()[:200]}")
+                time.sleep(5)
+            except Exception as e:
+                errors.append(f"{model}: {e}")
+                time.sleep(5)
+    raise Exception(" | ".join(errors))
+    
+def maths_prompt(letter, m, g, top, trm):
+    base = (f"CAPS Grade {g} Mathematics Term {trm} topic {top}. Plain text only. No answers. "
+            f"Write heading SECTION {letter} ({m} marks) only once. "
+            "Use x for multiply, / for divide and fractions like 3/4, and R for Rand. "
+            "Never refer to a diagram, shape, number line or picture that is not drawn. "
+            "A denominator can never be 0. Every calculation must be correct. Numbers must suit the grade. ")
+    if letter == "A":
+        return base + f"Write {m} multiple choice calculation questions, 1 mark each. Options A B C D on separate lines, only one correct, wrong options must be believable mistakes. Number 1 to {m}."
+    if letter == "B":
+        return base + f"Write {m} True or False statements with numbers, 1 mark each, example: 1. 3/4 is bigger than 1/2. (True/False). Mix true and false. Number 1 to {m}."
+    if letter == "C":
+        n = max(2, m // 2)
+        return base + f"Write {n} short calculations worth 2 marks each, total {m} marks. Write Show your working under the heading. Write (2) at end of each question. Number 1 to {n}."
+    n = max(2, m // 5) if m >= 10 else 2
+    return base + f"Write {n} word problems set in real life, money, sharing, measuring or school. Each needs more than one step. Marks must add to {m}, write marks like (5) at end. Number 1 to {n}."
+
+def section_prompt(letter, m, g, subj, top, trm):
+    if subj == "Mathematics":
+        return maths_prompt(letter, m, g, top, trm)
+    is_lang = "English" in subj or "Afrikaans" in subj
+    afr = "Afrikaans" in subj
+    head = f"AFDELING {letter} ({m} punte)" if afr else f"SECTION {letter} ({m} marks)"
+    lang = "Write EVERYTHING in Afrikaans only, correct spelling. Use (Waar/Onwaar) not True/False. " if afr else ""
+    base = lang + f"CAPS Grade {g} {subj} Term {trm} topic {top}. Plain text only. No answers. Write heading {head} only once. "
+    base += "Never refer to a story, passage, author or character not written in this section. Never say underlined or bold word, write the word in inverted commas. If you ask for a number of items, give exactly that many. "
+    if letter == "A":
+        return base + f"Write {m} multiple choice questions, 1 mark each. Full sentence, options A B C D on separate lines. Number 1 to {m}."
+    if letter == "B":
+        tf = "(Waar/Onwaar)" if afr else "(True/False)"
+        return base + f"Write {m} True or False statements, 1 mark each. Write the full statement, example: 1. A battery provides energy in a circuit. {tf}. Number 1 to {m}."
+    if letter == "C":
+        n = max(2, m // 2)
+        if is_lang:
+            return base + f"First write a short passage of 6 to 8 sentences for Grade {g} about {top}, headed LEESSTUK if Afrikaans or PASSAGE if English. Then {n} comprehension and language questions worth 2 marks each, total {m}. Every question answerable from the passage. Write (2) at end. Number 1 to {n}."
+        return base + f"Write {n} short questions worth 2 marks each, total {m}. Write (2) at end.
