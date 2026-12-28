@@ -95,7 +95,7 @@ def ask(prompt, min_len=120):
                 with urllib.request.urlopen(req, timeout=90) as r:
                     out = json.loads(r.read().decode())
                 txt = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
-                if len(txt.strip()) >= min_len:
+                if len(txt.strip()) >= min_len and "truncated" not in txt.lower():
                     return txt
                 errors.append(f"{model} too short ({len(txt.strip())} chars)")
             except urllib.error.HTTPError as e:
