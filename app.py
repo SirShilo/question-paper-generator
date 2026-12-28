@@ -185,6 +185,7 @@ if "next" in st.session_state and st.session_state["next"] < 4:
                 else:
                     style = "Number EVERY answer, example 1. True (1) then 2. False (1)." 
                 level = f"Write answers in simple Grade {g} words only, no higher-grade concepts or words. Give one separate point for every mark, so a 3-mark answer has three points. "
+                level += "SAFETY: A child must never touch a damaged, frayed, sparking, wet or faulty electrical item, plug or cord, and must never switch off a breaker, wall switch or wall plug, or pull a plug out, to fix it. The correct safe action is always: do not touch it, move away, and tell an adult. Only an adult may switch off the power or repair it. Never write a memo answer that tells the child to handle the danger themselves. "
                 memo = clean_memo(ask(lang + level + style + "No heading. Do not repeat questions. Answer EVERY question, do not stop early. Plain text. Questions: " + sec, min_len=15), letter)
             st.session_state["paper_parts"].append(sec)
             st.session_state["memo_parts"].append(head + "\n" + memo)
